@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sky Hunter - Ultimate Edition</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #87CEEB; 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            touch-action: none;
+            transition: background-color 2s ease;
+        }
+        canvas {
+            border: 4px solid #fff;
+            border-radius: 15px;
+            background: rgba(255, 255, 255, 0.3);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            max-width: 100%;
+            max-height: 100%;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            max-width: 400px;
+            pointer-events: none;
+            z-index: 10;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 20px;
+            box-sizing: border-box;
+        }
+        .hud-box {
+            background: rgba(0, 0, 0, 0.6);
+            color: white;
+            padding: 8px 15px;
+            border-radius: 20px;
+            font-size: 16px;
+            font-weight: bold;
+            backdrop-filter: blur(5px);
+            border: 2px solid rgba(255,255,255,0.2);
+        }
+        #status-container {
+            position: absolute;
+            top: 70px;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+        }
+        .status-msg {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 5px;
+            text-shadow: 2px 2px 0 #000;
+        }
+
+        /* --- SCREENS --- */
+        .overlay-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 25px;
+            border-radius: 20px;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.3);
+            border: 6px solid #FFD700;
+            z-index: 20;
+            width: 320px;
+            max-width: 90%;
+        }
+        h1 { color: #FF8C00; margin-top: 0; text-shadow: 1px 1px 0 #fff; }
+        p { color: #555; margin: 10px 0; line-height: 1.5; }
+        
+        .legend-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            text-align: left;
+            font-size: 13px;
+            margin-bottom: 15px;
+            background: #f9f9f9;
+            padding: 10px;
+            border-radius: 10px;
+        }
+        
+        button {
+            background: linear-gradient(to bottom, #FFD700, #FFA500);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 20px;
+            border-radius: 50px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 0 #CC8400;
+            transition: transform 0.1s;
+            text-shadow: 1px 1px 0 rgba(0,0,0,0.2);
+        }
+        button:active { transform: translateY(4px); box-shadow: 0 0 0 #CC8400; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div class="hud-box" id="score-display">Score: 0</div>
+        <div class="hud-box" id="level-display">Level: 1</div>
+    </div>
+    
+    <div id="status-container">
+        </div>
+
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+
+    <div id="start-screen" class="overlay-screen">
+        <h1>Sky Hunter</h1>
+        <p style="font-size: 14px;">ภารกิจล่าขุมทรัพย์สุดขอบฟ้า!</p>
+        
+        <div class="legend-grid">
+            <div>🟡 <b>Coin</b>: 100 แต้ม</div>
+            <div>💎 <b>Gem</b>: 300 แต้ม</div>
+            <div>🧲 <b>Magnet</b>: ดูดของ</div>
+            <div>⏱️ <b>Slow</b>: ช้าลง</div>
+            <div>🛡️ <b>Shield</b>: กันชน (จำกัดเวลา)</div>
+            <div>🟫 <b>Break</b>: แท่นเปราะ!</div>
+        </div>
+        
+        <p style="font-size: 12px; color: #888;">เอียงมือถือ หรือกดลูกศร เพื่อบังคับ</p>
+        <button onclick="requestPermissionAndStart()">Start Mission</button>
+    </div>
+
+    <div id="game-over" class="overlay-screen" style="display: none; border-color: #ff4444;">
+        <h2 style="color: #ff4444;">Game Over!</h2>
+        <p>ระยะความสูง: <span id="final-height" style="font-weight:bold;">0</span> m</p>
+        <p>คะแนนรวม: <span id="final-score" style="font-size: 24px; font-weight: bold; color: #333;">0</span></p>
+        <br>
+        <button onclick="resetGame()" style="background: linear-gradient(to bottom, #ff6f69, #ff4444); box-shadow: 0 4px 0 #cc0000;">เล่นใหม่</button>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- Configuration ---
+    const targetFPS = 60;
+    const frameInterval = 1000 / targetFPS;
+    
+    // Physics Settings
+    const gravity = 0.3; 
+    const jumpForce = -10.5;
+    const springForce = -18; 
+    const moveSpeed = 5.5;
+    const terminalVelocity = 12; 
+    
+    // Game Variables
+    let lastTime = 0;
+    let gameState = "start";
+    let score = 0;
+    let heightScore = 0; 
+    let itemScore = 0;   
+    let cameraY = 0;
+    let tiltAngle = 0;
+    let level = 1;
+
+    // Power-up Timers & States
+    let shieldTimer = 0;
+    let magnetTimer = 0;
+    let slowMoTimer = 0;
+    let isJetpackActive = false;
+    let jetpackTimer = 0;
+
+    const POWERUP_DURATION = 600; // 10 วินาที (60fps * 10)
+
+    // Objects
+    let platforms = [];
+    let items = [];
+    let monsters = [];
+    let floatingTexts = [];
+    let particles = [];
+
+    const player = {
+        x: 200,
+        y: 500,
+        w: 30, h: 30,
+        dx: 0, dy: 0,
+        color: '#FFD700'
+    };
+
+    const keys = { ArrowLeft: false, ArrowRight: false };
+
+    const ITEM_TYPES = {
+        COIN: { type: 'coin', score: 100, color: '#FFD700', radius: 8, chance: 0.5 },
+        GEM: { type: 'gem', score: 300, color: '#00BFFF', radius: 10, chance: 0.25 },
+        CROWN: { type: 'crown', score: 1000, color: '#FF1493', radius: 12, chance: 0.05 },
+        SHIELD: { type: 'shield', score: 50, color: '#32CD32', radius: 12, chance: 0.05 },
+        MAGNET: { type: 'magnet', score: 50, color: '#FF00FF', radius: 12, chance: 0.05 },
+        SLOWMO: { type: 'slowmo', score: 50, color: '#00FFFF', radius: 12, chance: 0.05 },
+        JETPACK: { type: 'jetpack', score: 50, color: '#FF4500', radius: 12, chance: 0.03 }
+    };
+
+    function handleOrientation(event) {
+        if (event.gamma !== null) tiltAngle = event.gamma;
+    }
+
+    async function requestPermissionAndStart() {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            try {
+                const response = await DeviceOrientationEvent.requestPermission();
+                if (response === 'granted') {
+                    window.addEventListener('deviceorientation', handleOrientation);
+                    startGame();
+                } else { startGame(); }
+            } catch (e) { startGame(); }
+        } else {
+            window.addEventListener('deviceorientation', handleOrientation);
+            startGame();
+        }
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.code === 'ArrowLeft') keys.ArrowLeft = true;
+        if (e.code === 'ArrowRight') keys.ArrowRight = true;
+    });
+    document.addEventListener('keyup', (e) => {
+        if (e.code === 'ArrowLeft') keys.ArrowLeft = false;
+        if (e.code === 'ArrowRight') keys.ArrowRight = false;
+    });
+
+    function startGame() {
+        document.getElementById('start-screen').style.display = 'none';
+        initGame();
+    }
+
+    function initGame() {
+        player.x = canvas.width / 2 - 15; 
+        player.y = canvas.height - 100;
+        player.dy = -8;
+        player.dx = 0;
+        
+        cameraY = 0;
+        heightScore = 0;
+        itemScore = 0;
+        score = 0;
+        level = 1;
+        tiltAngle = 0;
+        
+        shieldTimer = 0;
+        magnetTimer = 0;
+        slowMoTimer = 0;
+        isJetpackActive = false;
+        
+        platforms = [];
+        items = [];
+        monsters = [];
+        floatingTexts = [];
+        particles = [];
+        
+        gameState = "playing";
+        document.getElementById('game-over').style.display = 'none';
+        updateStatusUI();
+        updateBackgroundColor();
+
+        // พื้นเริ่มต้น
+        platforms.push({ x: 0, y: canvas.height - 30, w: canvas.width, h: 20, type: 'normal' });
+        
+        for (let i = 0; i < 12; i++) {
+            generatePlatform(canvas.height - 120 - (i * 90));
+        }
+        
+        lastTime = performance.now();
+        requestAnimationFrame(loop);
+    }
+
+    function resetGame() { initGame(); }
+
+    function updateBackgroundColor() {
+        const body = document.body;
+        if (level <= 3) body.style.backgroundColor = "#87CEEB"; 
+        else if (level <= 6) body.style.backgroundColor = "#4682B4"; 
+        else if (level <= 10) body.style.backgroundColor = "#483D8B"; 
+        else if (level <= 15) body.style.backgroundColor = "#191970"; 
+        else body.style.backgroundColor = "#000000"; 
+    }
+
+    function updateStatusUI() {
+        const container = document.getElementById('status-container');
+        container.innerHTML = '';
+
+        if (isJetpackActive) container.innerHTML += '<div class="status-msg" style="color:#FF4500">🚀 JETPACK!</div>';
+        if (shieldTimer > 0) {
+            let color = shieldTimer < 120 && (Math.floor(Date.now() / 100) % 2 === 0) ? 'transparent' : '#32CD32';
+            container.innerHTML += `<div class="status-msg" style="color:${color}">🛡️ SHIELD</div>`;
+        }
+        if (magnetTimer > 0) container.innerHTML += '<div class="status-msg" style="color:#FF00FF">🧲 MAGNET</div>';
+        if (slowMoTimer > 0) container.innerHTML += '<div class="status-msg" style="color:#00FFFF">⏱️ SLOW MO</div>';
+    }
+
+    function generatePlatform(yPos) {
+        // Level Scaling
+        const minWidth = Math.max(40, 80 - (level * 2)); 
+        const w = minWidth + Math.random() * 30;
+        const x = Math.random() * (canvas.width - w);
+        
+        // --- Platform Type Logic ---
+        let type = 'normal';
+        let movingChance = Math.min(0.8, level * 0.08); // Level 10 = 80% moving
+        let breakableChance = Math.min(0.2, level * 0.02); // Level 10 = 20% breakable
+        
+        let rand = Math.random();
+        if (rand < breakableChance) type = 'breakable';
+        else if (rand < breakableChance + movingChance) type = 'moving';
+
+        let hasSpring = Math.random() < 0.1 && type !== 'breakable';
+
+        // Speed scaling
+        let pSpeed = (1 + level * 0.15) * (Math.random() < 0.5 ? 1 : -1);
+
+        platforms.push({ 
+            x, y: yPos, w, h: 15, 
+            type: type, 
+            hasSpring: hasSpring,
+            speed: pSpeed,
+            isBroken: false
+        });
+
+        // --- Monster Spawning ---
+        if (level >= 2) {
+            let monsterChance = Math.min(0.35, 0.05 + (level * 0.03));
+            if (yPos < cameraY + canvas.height - 300 && Math.random() < monsterChance) {
+                monsters.push({
+                    x: x + w/2, 
+                    y: yPos - 50, 
+                    w: 30, h: 30, 
+                    speed: (1 + level * 0.2) * (Math.random() < 0.5 ? 1 : -1)
+                });
+            }
+        }
+
+        // --- Item & Cluster Spawning ---
+        if (Math.random() < 0.4) { 
+            // โอกาสเกิด Cluster อัญมณี (Level สูงๆ)
+            if (level >= 5 && Math.random() < 0.15) {
+                spawnGemCluster(x, yPos - 50);
+            } else {
+                // Single Item
+                spawnSingleItem(x + w/2, yPos - 30 - (Math.random() * 20), hasSpring);
+            }
+        }
+    }
+
+    function spawnSingleItem(x, y, avoidSpring) {
+        if (avoidSpring) return; // อย่าเกิดทับสปริง
+
+        const rand = Math.random();
+        let itemType;
+        if (rand < ITEM_TYPES.JETPACK.chance) itemType = ITEM_TYPES.JETPACK;
+        else if (rand < ITEM_TYPES.JETPACK.chance + ITEM_TYPES.SHIELD.chance) itemType = ITEM_TYPES.SHIELD;
+        else if (rand < ITEM_TYPES.JETPACK.chance + ITEM_TYPES.SHIELD.chance + ITEM_TYPES.MAGNET.chance) itemType = ITEM_TYPES.MAGNET;
+        else if (rand < ITEM_TYPES.JETPACK.chance + ITEM_TYPES.SHIELD.chance + ITEM_TYPES.MAGNET.chance + ITEM_TYPES.SLOWMO.chance) itemType = ITEM_TYPES.SLOWMO;
+        else if (rand < ITEM_TYPES.JETPACK.chance + ITEM_TYPES.SHIELD.chance + ITEM_TYPES.MAGNET.chance + ITEM_TYPES.SLOWMO.chance + ITEM_TYPES.CROWN.chance) itemType = ITEM_TYPES.CROWN;
+        else if (rand < 0.6) itemType = ITEM_TYPES.GEM;
+        else itemType = ITEM_TYPES.COIN;
+
+        items.push({ x, y, ...itemType });
+    }
+
+    function spawnGemCluster(baseX, baseY) {
+        // สร้างกลุ่มอัญมณี (เช่น โค้ง หรือ วงกลม)
+        let shape = Math.random() < 0.5 ? 'arc' : 'line';
+        
+        if (shape === 'arc') {
+            for(let i=0; i<5; i++) {
+                items.push({ 
+                    x: baseX - 40 + (i * 20), 
+                    y: baseY - Math.sin(i * 0.8) * 30, 
+                    ...ITEM_TYPES.GEM 
+                });
+            }
+        } else {
+            // Vertical Line
+            for(let i=0; i<4; i++) {
+                items.push({ 
+                    x: baseX, 
+                    y: baseY - (i * 25), 
+                    ...ITEM_TYPES.COIN 
+                });
+            }
+        }
+    }
+
+    function addFloatingText(text, x, y, color, size = 20) {
+        floatingTexts.push({ text, x, y, color, size, life: 50, dy: -1.5 });
+    }
+
+    function createParticles(x, y, color, count=8) {
+        for(let i=0; i<count; i++) {
+            particles.push({
+                x, y,
+                dx: (Math.random() - 0.5) * 5,
+                dy: (Math.random() - 0.5) * 5,
+                life: 30,
+                color: color
+            });
+        }
+    }
+
+    function loop(timestamp) {
+        if (gameState !== "playing") return;
+        requestAnimationFrame(loop);
+        const elapsed = timestamp - lastTime;
+        if (elapsed > frameInterval) {
+            lastTime = timestamp - (elapsed % frameInterval);
+            update();
+            draw();
+        }
+    }
+
+    function update() {
+        // --- Timers ---
+        if (shieldTimer > 0) shieldTimer--;
+        if (magnetTimer > 0) magnetTimer--;
+        if (slowMoTimer > 0) slowMoTimer--;
+        updateStatusUI();
+
+        // --- Controls ---
+        if (keys.ArrowLeft) player.dx = -moveSpeed;
+        else if (keys.ArrowRight) player.dx = moveSpeed;
+        else if (Math.abs(tiltAngle) > 2) { 
+            let t = Math.max(-30, Math.min(30, tiltAngle));
+            player.dx = (t / 30) * moveSpeed; 
+        } else {
+            player.dx = 0;
+        }
+        player.x += player.dx;
+
+        // --- Physics ---
+        if (isJetpackActive) {
+            player.dy = -12; 
+            jetpackTimer--;
+            createParticles(player.x + 15, player.y + 30, '#FF4500', 2); 
+            if (jetpackTimer <= 0) isJetpackActive = false;
+        } else {
+            if (player.dy < terminalVelocity) player.dy += gravity;
+        }
+        player.y += player.dy;
+
+        // Wrap Around
+        if (player.x + player.w < 0) player.x = canvas.width;
+        else if (player.x > canvas.width) player.x = -player.w;
+
+        // Game Over
+        if (player.y > cameraY + canvas.height) gameOver();
+
+        // --- Collision with Platforms ---
+        if (player.dy > 0 && !isJetpackActive) { 
+            platforms.forEach(p => {
+                if (!p.isBroken &&
+                    player.x + player.w > p.x &&       
+                    player.x < p.x + p.w &&            
+                    player.y + player.h > p.y &&       
+                    player.y + player.h < p.y + 40     
+                ) {
+                    // Hit Platform
+                    if (p.type === 'breakable') {
+                        p.isBroken = true; // Mark as broken
+                        createParticles(p.x + p.w/2, p.y, '#8B4513', 10); // เศษไม้กระจาย
+                        player.dy = jumpForce * 0.8; // กระโดดเบากว่าปกตินิดหน่อย
+                        addFloatingText("CRACK!", p.x, p.y, "#8B4513");
+                    } else if (p.hasSpring) {
+                        player.dy = springForce;
+                        addFloatingText("BOING!", player.x, player.y, "#FFF");
+                        createParticles(p.x + p.w/2, p.y, "#FFF");
+                    } else {
+                        player.dy = jumpForce;
+                    }
+                    player.y = p.y - player.h;
+                }
+            });
+        }
+
+        // --- Camera ---
+        if (player.y < cameraY + 300) {
+            let diff = (cameraY + 300) - player.y;
+            cameraY -= diff;
+            
+            let currentHeightScore = Math.floor(-player.y / 10);
+            if (currentHeightScore > heightScore) heightScore = currentHeightScore;
+
+            let newLevel = Math.floor(heightScore / 500) + 1;
+            if (newLevel > level) {
+                level = newLevel;
+                addFloatingText("LEVEL UP!", 200, 100, "#FFF", 30);
+                updateBackgroundColor();
+            }
+        }
+
+        // --- Clean up & Logic ---
+        platforms = platforms.filter(p => p.y < cameraY + canvas.height + 100 && !p.isBroken);
+        items = items.filter(i => i.y < cameraY + canvas.height + 100);
+        monsters = monsters.filter(m => m.y < cameraY + canvas.height + 100);
+
+        // Platform Movement (Apply Slow Mo)
+        let speedFactor = slowMoTimer > 0 ? 0.5 : 1.0;
+        platforms.forEach(p => {
+            if (p.type === 'moving') {
+                p.x += p.speed * speedFactor;
+                if (p.x < 0 || p.x + p.w > canvas.width) p.speed *= -1;
+            }
+        });
+
+        const highestY = platforms.length > 0 ? platforms[platforms.length - 1].y : canvas.height;
+        if (highestY > cameraY - 100) {
+            generatePlatform(highestY - 70 - Math.random()*50);
+        }
+
+        // --- Items Logic (Magnet & Collision) ---
+        items.forEach((item, index) => {
+            // Magnet Effect
+            if (magnetTimer > 0) {
+                let distToPlayer = Math.sqrt(Math.pow((player.x+15)-item.x, 2) + Math.pow((player.y+15)-item.y, 2));
+                if (distToPlayer < 200) { // รัศมีดูด
+                    item.x += ((player.x+15) - item.x) * 0.1;
+                    item.y += ((player.y+15) - item.y) * 0.1;
+                }
+            }
+
+            // Collision
+            const dx = (player.x + player.w/2) - item.x;
+            const dy = (player.y + player.h/2) - item.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+
+            if (dist < 35) { 
+                items.splice(index, 1);
+                
+                // Apply Item Effect
+                if (item.type === 'jetpack') {
+                    isJetpackActive = true; jetpackTimer = POWERUP_DURATION;
+                    addFloatingText("JETPACK!", player.x, player.y, item.color);
+                } else if (item.type === 'shield') {
+                    shieldTimer = POWERUP_DURATION;
+                    addFloatingText("SHIELD!", player.x, player.y, item.color);
+                } else if (item.type === 'magnet') {
+                    magnetTimer = POWERUP_DURATION;
+                    addFloatingText("MAGNET!", player.x, player.y, item.color);
+                } else if (item.type === 'slowmo') {
+                    slowMoTimer = POWERUP_DURATION;
+                    addFloatingText("SLOW MO!", player.x, player.y, item.color);
+                } else {
+                    itemScore += item.score;
+                    addFloatingText("+" + item.score, item.x, item.y, item.color);
+                }
+                createParticles(item.x, item.y, item.color);
+            }
+        });
+
+        // --- Monsters Logic ---
+        monsters.forEach((m, index) => {
+            m.x += m.speed * speedFactor; // Slow mo affects monsters
+            if (m.x < 0 || m.x > canvas.width - m.w) m.speed *= -1;
+
+            if (!isJetpackActive &&
+                player.x < m.x + m.w - 5 &&
+                player.x + player.w > m.x + 5 &&
+                player.y < m.y + m.h - 5 &&
+                player.y + player.h > m.y + 5
+            ) {
+                if (shieldTimer > 0) {
+                    shieldTimer = 0; // เกราะแตกทันที
+                    monsters.splice(index, 1);
+                    addFloatingText("BLOCKED!", player.x, player.y, "#32CD32");
+                    createParticles(m.x, m.y, "#FF4444");
+                } else {
+                    gameOver();
+                }
+            }
+        });
+
+        // --- Particles & Text Update ---
+        floatingTexts.forEach((ft, index) => {
+            ft.y += ft.dy; ft.life--;
+            if(ft.life <= 0) floatingTexts.splice(index, 1);
+        });
+        particles.forEach((p, index) => {
+            p.x += p.dx; p.y += p.dy; p.life--;
+            if(p.life <= 0) particles.splice(index, 1);
+        });
+
+        score = heightScore + itemScore;
+        document.getElementById('score-display').innerText = "Score: " + score;
+        document.getElementById('level-display').innerText = "Level: " + level;
+    }
+
+    function gameOver() {
+        gameState = "gameover";
+        document.getElementById('final-height').innerText = heightScore;
+        document.getElementById('final-score').innerText = score;
+        document.getElementById('game-over').style.display = 'block';
+    }
+
+    // --- Drawing ---
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(0, -cameraY);
+
+        // Platforms
+        platforms.forEach(p => {
+            if (p.type === 'breakable') {
+                ctx.fillStyle = '#8B4513'; // Brown
+                // วาดรอยร้าว
+                ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, 5); ctx.fill();
+                ctx.strokeStyle = "#D2691E"; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.moveTo(p.x+5, p.y); ctx.lineTo(p.x+15, p.y+10); ctx.lineTo(p.x+25, p.y); ctx.stroke();
+            } else {
+                ctx.fillStyle = p.type === 'moving' ? '#4682B4' : '#88b04b';
+                ctx.beginPath(); ctx.roundRect(p.x, p.y, p.w, p.h, 5); ctx.fill();
+                ctx.fillStyle = "rgba(255,255,255,0.3)"; ctx.fillRect(p.x, p.y, p.w, 4);
+            }
+            
+            if (p.hasSpring) {
+                ctx.fillStyle = "#C0C0C0"; ctx.fillRect(p.x + p.w/2 - 5, p.y - 8, 10, 8);
+            }
+        });
+
+        // Items
+        items.forEach(item => {
+            drawItem(ctx, item);
+        });
+
+        // Monsters
+        monsters.forEach(m => {
+            ctx.fillStyle = "#FF4444";
+            ctx.beginPath(); ctx.arc(m.x + m.w/2, m.y + m.h/2, 15, 0, Math.PI*2); ctx.fill();
+            // Wings
+            ctx.fillStyle = "#FFF"; 
+            ctx.beginPath(); ctx.ellipse(m.x, m.y + 10, 8, 4, 0, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(m.x + m.w, m.y + 10, 8, 4, 0, 0, Math.PI*2); ctx.fill();
+            // Eyes
+            ctx.fillStyle = "#000";
+            ctx.beginPath(); ctx.arc(m.x + 10, m.y + 12, 3, 0, Math.PI*2); ctx.fill();
+            ctx.beginPath(); ctx.arc(m.x + 20, m.y + 12, 3, 0, Math.PI*2); ctx.fill();
+        });
+
+        particles.forEach(p => {
+            ctx.fillStyle = p.color;
+            ctx.globalAlpha = p.life / 30;
+            ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI*2); ctx.fill();
+            ctx.globalAlpha = 1.0;
+        });
+
+        drawPlayer();
+
+        ctx.textAlign = "center";
+        floatingTexts.forEach(ft => {
+            ctx.fillStyle = ft.color;
+            ctx.font = "bold " + ft.size + "px Arial";
+            ctx.strokeStyle = "black"; ctx.lineWidth = 3;
+            ctx.strokeText(ft.text, ft.x, ft.y);
+            ctx.fillText(ft.text, ft.x, ft.y);
+        });
+
+        ctx.restore();
+    }
+
+    function drawItem(ctx, item) {
+        ctx.fillStyle = item.color;
+        ctx.shadowBlur = 10; ctx.shadowColor = item.color;
+        
+        if (item.type === 'gem') {
+            // Diamond Shape
+            ctx.beginPath();
+            ctx.moveTo(item.x, item.y - 10);
+            ctx.lineTo(item.x + 10, item.y);
+            ctx.lineTo(item.x, item.y + 12);
+            ctx.lineTo(item.x - 10, item.y);
+            ctx.closePath();
+            ctx.fill();
+            // Reflection
+            ctx.fillStyle = "rgba(255,255,255,0.5)";
+            ctx.beginPath(); ctx.moveTo(item.x, item.y-10); ctx.lineTo(item.x+5, item.y); ctx.lineTo(item.x, item.y); ctx.fill();
+        } else if (item.type === 'coin') {
+            ctx.beginPath(); ctx.arc(item.x, item.y, 9, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = "#DAA520"; ctx.lineWidth = 2; ctx.stroke();
+        } else if (item.type === 'magnet') {
+             // Magnet U-Shape
+            ctx.beginPath(); ctx.arc(item.x, item.y-2, 8, Math.PI, 0); ctx.lineTo(item.x+8, item.y+8); ctx.arc(item.x, item.y+8, 8, 0, Math.PI, true); ctx.lineTo(item.x-8, item.y-2); ctx.fill();
+             // Poles
+             ctx.fillStyle = "white"; ctx.fillRect(item.x-8, item.y+6, 4, 4); ctx.fillRect(item.x+4, item.y+6, 4, 4);
+        } else if (item.type === 'slowmo') {
+             // Clock face
+             ctx.beginPath(); ctx.arc(item.x, item.y, 10, 0, Math.PI*2); ctx.fill();
+             ctx.strokeStyle = "white"; ctx.lineWidth = 2; 
+             ctx.beginPath(); ctx.moveTo(item.x, item.y); ctx.lineTo(item.x, item.y-6); ctx.stroke();
+             ctx.beginPath(); ctx.moveTo(item.x, item.y); ctx.lineTo(item.x+4, item.y+4); ctx.stroke();
+        } else if (item.type === 'shield') {
+            ctx.beginPath(); ctx.arc(item.x, item.y, 10, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = "white"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(item.x, item.y, 6, 0, Math.PI*2); ctx.stroke();
+        } else if (item.type === 'jetpack') {
+            ctx.beginPath(); ctx.rect(item.x-5, item.y-8, 10, 16); ctx.fill();
+        } else {
+            ctx.beginPath(); ctx.arc(item.x, item.y, item.radius, 0, Math.PI*2); ctx.fill();
+        }
+        ctx.shadowBlur = 0; 
+    }
+
+    function drawPlayer() {
+        const x = player.x; const y = player.y;
+
+        // Shield Aura (Blinking if low)
+        if (shieldTimer > 0) {
+            if (shieldTimer > 120 || (Math.floor(Date.now() / 100) % 2 === 0)) {
+                ctx.strokeStyle = "rgba(50, 205, 50, 0.6)";
+                ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.arc(x + 15, y + 15, 25, 0, Math.PI*2); ctx.stroke();
+            }
+        }
+
+        // Legs
+        let legLength = player.dy < 0 ? -4 : 4;
+        ctx.fillStyle = "#DAA520"; 
+        ctx.beginPath(); ctx.roundRect(x + 6, y + 22, 6, 10 + legLength, 3); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(x + 18, y + 22, 6, 10 + legLength, 3); ctx.fill();
+
+        // Body
+        ctx.fillStyle = player.color;
+        ctx.beginPath(); ctx.arc(x + 15, y + 15, 15, 0, Math.PI * 2); ctx.fill();
+        
+        // Ears
+        let earTilt = player.dx * 2;
+        ctx.save(); ctx.translate(x + 15, y + 5); ctx.rotate(earTilt * Math.PI / 180);
+        ctx.fillStyle = player.color; ctx.beginPath(); ctx.ellipse(-6, -15, 4, 12, -0.2, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "#FFC0CB"; ctx.beginPath(); ctx.ellipse(-6, -15, 2, 8, -0.2, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = player.color; ctx.beginPath(); ctx.ellipse(6, -15, 4, 12, 0.2, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "#FFC0CB"; ctx.beginPath(); ctx.ellipse(6, -15, 2, 8, 0.2, 0, Math.PI*2); ctx.fill();
+        ctx.restore();
+
+        // Face
+        ctx.fillStyle = "black";
+        let dir = player.dx > 0 ? 2 : (player.dx < 0 ? -2 : 0);
+        ctx.beginPath(); ctx.arc(x + 9 + dir, y + 13, 2, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + 21 + dir, y + 13, 2, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "rgba(255, 182, 193, 0.6)";
+        ctx.beginPath(); ctx.arc(x + 7 + dir, y + 18, 3, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + 23 + dir, y + 18, 3, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = "black"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x + 15 + dir, y + 16, 3, 0, Math.PI, false); ctx.stroke();
+        
+        // Jetpack
+        if (isJetpackActive) {
+            ctx.fillStyle = "#FF4500";
+            ctx.fillRect(x - 2, y + 8, 4, 14); ctx.fillRect(x + 28, y + 8, 4, 14);
+        }
+    }
+
+    if (!ctx.roundRect) {
+        ctx.roundRect = function(x, y, w, h, r) { this.rect(x, y, w, h); };
+    }
+    
+    updateBackgroundColor();
+</script>
+</body>
+</html>
